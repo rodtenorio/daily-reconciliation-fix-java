@@ -1,10 +1,13 @@
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -29,15 +32,26 @@ public class Reconcile {
         return settled;
     }
 
+    /** Exact dollars-to-cents conversion ("19.99" -> 1999); no floating point. Throws on fractional cents. */
+    static long toCents(String dollars) {
+        return new BigDecimal(dollars.trim()).movePointRight(2).longValueExact();
+    }
+
     /** Return {payment_id: result}. Results: matched, amount_mismatch, returned, missing_at_bank, not_in_ledger. */
     static Map<String, String> reconcile(List<Map<String, String>> ledger, List<Map<String, String>> bank) {
         Map<String, Long> settled = settledCents(bank);
+        Set<String> returned = new HashSet<>();
+        for (Map<String, String> row : bank) {
+            if (row.get("type").equals("RETURN")) returned.add(row.get("payment_id"));
+        }
         Map<String, String> results = new TreeMap<>();
         for (Map<String, String> row : ledger) {
             String pid = row.get("payment_id");
-            if (!settled.containsKey(pid)) {
+            if (returned.contains(pid)) {
+                results.put(pid, "returned");
+            } else if (!settled.containsKey(pid)) {
                 results.put(pid, "missing_at_bank");
-            } else if (Double.parseDouble(row.get("amount")) == settled.get(pid)) {
+            } else if (toCents(row.get("amount")) == settled.get(pid)) {
                 results.put(pid, "matched");
             } else {
                 results.put(pid, "amount_mismatch");
